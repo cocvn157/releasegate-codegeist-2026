@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist-tests",
+    "rootDir": "."
+  },
+  "include": ["src/shared/**/*.ts", "src/forge/**/*.ts", "src/index.ts", "tests/**/*.ts"],
+  "exclude": ["node_modules", "dist-tests", "static", "src/web"]
+}

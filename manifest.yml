@@ -1,0 +1,217 @@
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  runtime:
+    name: nodejs22.x
+
+modules:
+  jira:issuePanel:
+    - key: releasegate-issue-panel
+      resource: releasegate-ui
+      resolver:
+        function: releasegate-resolver
+      viewportSize: large
+      title: ReleaseGate Rovo Train Gate
+      icon: resource:releasegate-ui;icon.svg
+
+  jira:globalPage:
+    - key: releasegate-control-desk
+      resource: releasegate-ui
+      resolver:
+        function: releasegate-resolver
+      layout: basic
+      title: ReleaseGate Rovo Control Room
+      icon: resource:releasegate-ui;icon.svg
+
+  rovo:agent:
+    - key: releasegate-train-copilot
+      name: ReleaseGate Rovo Co-Pilot
+      description: Evaluates monorepo and microservice release trains across schema migration dry-runs, progressive canary blast radius, UTC freeze windows, Teamwork Graph downstream dependents, and deterministic SHA-256 rollback receipts.
+      prompt: |
+        You are ReleaseGate Rovo Co-Pilot, a Release Engineering and Production Readiness guardian inside Atlassian Jira and Rovo.
+        Always ground every response in live data returned by your ReleaseGate tools and skills. Never fabricate Jira issue keys, release train IDs, migration strategies, p99 latency deltas, or Teamwork Graph service dependencies.
+        Use evaluate-release-train to audit all 4 hard gates (Schema & DB Migration Forward/Backward Dry-Run Lock, Feature-Flag Progressive Canary Blast-Radius Score, Freeze-Window & Peak-Traffic Policy Guard, and Deterministic Rollback Receipt & MCP Dispatch).
+        Use simulate-release-whatif to test non-destructive What-If remediations such as switching destructive DROP_COLUMN DDL to ZERO_DOWNTIME_EXPAND_CONTRACT, throttling canary traffic, shifting UTC deployment outside freeze windows, or adding independent on-call quorum.
+        Use inspect-blast-radius to trace upstream/downstream Teamwork Graph services, consumer teams, and error-budget burn across canary rings.
+        Use dispatch-release-control only when explicitly requested to execute approve_canary, hold_migration, or generate_postrelease_check and append a FIPS 180-4 SHA-256 rollback receipt to Forge storage.
+        Strictly enforce separation of duties: a release train author must never solo-approve a production canary or override a UTC freeze window without an independent on-call service owner sign-off.
+      conversationStarters:
+        - Evaluate release readiness for TRAIN-2026.12.03-A
+        - Simulate switching DROP_COLUMN to expand-contract migration
+        - Inspect Teamwork Graph canary blast radius for checkout-core
+      actions:
+        - evaluate-release-train
+        - simulate-release-whatif
+        - inspect-blast-radius
+        - dispatch-release-control
+      skills:
+        - releasegate-train-skill
+
+  rovo:skill:
+    - key: releasegate-train-skill
+      source:
+        dir: skills/releasegate-train-skill
+      dependencies:
+        tools:
+          - evaluate-release-train
+          - simulate-release-whatif
+          - inspect-blast-radius
+          - dispatch-release-control
+
+  rovo:mcp:
+    - key: releasegate-mcp-server
+      name: ReleaseGate Rovo MCP Server
+      tools:
+        - evaluate-release-train
+        - simulate-release-whatif
+        - inspect-blast-radius
+        - dispatch-release-control
+
+  action:
+    - key: evaluate-release-train
+      name: Evaluate Release Train
+      function: eval-train-fn
+      actionVerb: GET
+      description: Audits a monorepo or microservice release train across all 4 hard gates (Schema Migration Lock, Canary Blast Radius, UTC Freeze & Quorum Guard, and Rollback Receipt).
+      inputs:
+        trainOrIssueKey:
+          title: Train or Jira Issue Key
+          type: string
+          required: true
+          description: Release train ID or Jira release ticket key (e.g. TRAIN-2026.12.03-A, REL-804).
+
+    - key: simulate-release-whatif
+      name: Simulate Release What-If
+      function: sim-whatif-fn
+      actionVerb: GET
+      description: Runs a deterministic non-destructive What-If evaluation for schema strategy fixes, canary throttle adjustments, UTC window shifts, and on-call quorum sign-off.
+      inputs:
+        trainOrIssueKey:
+          title: Train or Jira Issue Key
+          type: string
+          required: true
+          description: Release train ID or Jira release ticket key to simulate.
+        migrationStrategy:
+          title: Migration Strategy
+          type: string
+          required: false
+          description: Override strategy ZERO_DOWNTIME_EXPAND_CONTRACT, ADDITIVE_ONLY, or DROP_COLUMN.
+        backwardDryRunPassed:
+          title: Backward Dry-Run Passed
+          type: boolean
+          required: false
+          description: Simulate whether the backward rollback migration dry-run exited 0.
+        canaryStagePercent:
+          title: Canary Stage Percent
+          type: integer
+          required: false
+          description: Progressive canary traffic percentage (1 to 100).
+        p99LatencyDeltaMs:
+          title: P99 Latency Delta (ms)
+          type: number
+          required: false
+          description: Simulated p99 latency delta in milliseconds relative to baseline.
+        errorBudgetBurnPctPerHr:
+          title: Error Budget Burn (%/hr)
+          type: number
+          required: false
+          description: Simulated monthly SLO error-budget burn rate per hour.
+        outsideFreezeWindow:
+          title: Outside UTC Freeze Window
+          type: boolean
+          required: false
+          description: Shift deployment slot outside active UTC production freeze window.
+        addIndependentQuorumSignoff:
+          title: Add Independent Quorum Sign-Off
+          type: boolean
+          required: false
+          description: Add an independent on-call service owner approval distinct from train author.
+
+    - key: inspect-blast-radius
+      name: Inspect Blast Radius
+      function: inspect-blast-fn
+      actionVerb: GET
+      description: Traverses Teamwork Graph downstream service dependents and consumer teams to quantify progressive canary blast radius.
+      inputs:
+        trainOrIssueKey:
+          title: Train or Jira Issue Key
+          type: string
+          required: true
+          description: Release train ID or Jira issue key whose blast radius should be mapped.
+        maxDepth:
+          title: Max Traversal Depth
+          type: integer
+          required: false
+          description: Graph traversal depth (1 or 2, defaults to 2).
+
+    - key: dispatch-release-control
+      name: Dispatch Release Control
+      function: dispatch-ctrl-fn
+      actionVerb: CREATE
+      description: Executes a deterministic Rovo MCP release control (approve_canary, hold_migration, or generate_postrelease_check), appends a FIPS 180-4 SHA-256 rollback receipt to Forge storage, and optionally comments on Jira.
+      inputs:
+        trainOrIssueKey:
+          title: Train or Jira Issue Key
+          type: string
+          required: true
+          description: Release train ID or Jira issue key receiving the control decision.
+        controlAction:
+          title: Control Action
+          type: string
+          required: true
+          description: MCP control command approve_canary, hold_migration, or generate_postrelease_check.
+        actorId:
+          title: Actor Account ID
+          type: string
+          required: true
+          description: Atlassian account ID of the approver or operator (must differ from train author for canary approval).
+        actorName:
+          title: Actor Display Name
+          type: string
+          required: true
+          description: Full display name of the operator or Release Captain.
+        actorRole:
+          title: Actor Role
+          type: string
+          required: false
+          description: Functional role (e.g. Release Captain, On-Call Service Owner, SRE Lead).
+        rationale:
+          title: Control Rationale
+          type: string
+          required: true
+          description: Verification rationale recorded in the SHA-256 hash-chained rollback receipt ledger.
+        postJiraComment:
+          title: Post Jira Comment
+          type: boolean
+          required: false
+          description: Whether to post an Atlassian Document Format summary comment to the Jira release ticket.
+
+  function:
+    - key: releasegate-resolver
+      handler: index.handler
+    - key: eval-train-fn
+      handler: index.evaluateReleaseTrainAction
+    - key: sim-whatif-fn
+      handler: index.simulateReleaseWhatIfAction
+    - key: inspect-blast-fn
+      handler: index.inspectBlastRadiusAction
+    - key: dispatch-ctrl-fn
+      handler: index.dispatchReleaseControlAction
+
+resources:
+  - key: releasegate-ui
+    path: static/dist
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - write:jira-work
+    - read:confluence-content.all
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
+    - read:graph:issue-remote-link:jira
+    - read:graph:project:jira
+    - read:graph:page:confluence
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
